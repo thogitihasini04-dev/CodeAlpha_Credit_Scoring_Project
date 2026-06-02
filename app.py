@@ -60,9 +60,21 @@ except Exception as e:
 # 3. FRONTEND USER INTERFACE
 # ====================================================
 if data_loaded:
-    st.title("Credit Scoring Dashboard")
+    st.markdown(
+        """
+        <style>
+        .main-title {
+            color: #047857 !important; /* Sleek Deep Teal color - Change this hex code to any color you like! */
+            font-weight: 800;
+            letter-spacing: -0.5px;
+            margin-bottom: 5px;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True
+    )
+    st.markdown('<h1 class="main-title">Credit Scoring Dashboard</h1>', unsafe_allow_html=True)
     st.write("An interactive workspace to analyze applicant credit risk using Machine Learning.")
-    
     st.markdown("---")
     
     # --- SECTION A: MODEL PERFORMANCE DIAGNOSTICS ---
