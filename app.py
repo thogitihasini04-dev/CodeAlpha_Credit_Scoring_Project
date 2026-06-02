@@ -14,6 +14,12 @@ st.set_page_config(page_title="AI Credit Scoring Dashboard", page_icon="💳", l
 if "history_log" not in st.session_state:
     st.session_state.history_log = []
 
+# Helper function to highlight APPROVED entries in the bulk table data grid
+def highlight_approved(val):
+    if val == "APPROVED":
+        return 'background-color: #d4edda; color: #155724; font-weight: bold;'
+    return ''
+
 # ====================================================
 # 2. BACKEND ENGINE: DATA LOADING & MODEL TRAINING (CACHED)
 # ====================================================
@@ -54,8 +60,8 @@ except Exception as e:
 # 3. FRONTEND USER INTERFACE
 # ====================================================
 if data_loaded:
-    st.title("AI Credit Scoring Dashboard")
-    st.write("An interactive interface to analyze applicant credit risk using Machine Learning.")
+    st.title("Credit Scoring Dashboard")
+    st.write("An interactive workspace to analyze applicant credit risk using Machine Learning.")
     
     st.markdown("---")
     
@@ -75,78 +81,80 @@ if data_loaded:
 
     st.markdown("---")
     
-    # --- SECTION B: BULK DATA PROCESSING DESK ---
-    # --- SECTION B: BULK DATA PROCESSING DESK ---
-    st.subheader("📁 Bulk Processing Desk")
-    uploaded_file = st.file_uploader("Drop an applicant spreadsheet (.csv) here to execute batch prediction streams:", type=["csv"])
+    # ====================================================
+    # PARALLEL WORKSPACE: BOTH MODULES VISIBLE TOGETHER
+    # ====================================================
+    workspace_left, workspace_right = st.columns([1.1, 1.1])
     
-    if uploaded_file is not None:
-        # 1. Read the uploaded spreadsheet
-        bulk_df = pd.read_csv(uploaded_file)
-        st.success("✅ Spreadsheet parsed successfully!")
+    # --- SECTION B: BULK DATA PROCESSING DESK (LEFT COLUMN) ---
+    with workspace_left:
+        st.subheader("📁 Bulk Processing Desk")
+        st.write("Upload client spreadsheets for fast, automated batch evaluations.")
+        uploaded_file = st.file_uploader("Drop an applicant spreadsheet (.csv) here:", type=["csv"], key="bulk_uploader")
         
-        # 2. Create a working copy for engineering math
-        processing_df = bulk_df.copy()
-        
-        # Calculate calculated banking ratios automatically
-        processing_df["Debt_to_Income_Ratio"] = processing_df["loan_amnt"] / (processing_df["person_income"] + 1)
-        processing_df["Income_per_Year_Age"] = processing_df["person_income"] / processing_df["person_age"]
-        
-        # Handle specific categorical string mappings if present in the upload
-        if "cb_person_default_on_file" in processing_df.columns:
-            processing_df["cb_person_default_on_file_Y"] = np.where(processing_df["cb_person_default_on_file"] == "Yes", 1, 0)
+        if uploaded_file is not None:
+            bulk_df = pd.read_csv(uploaded_file)
+            st.success("✅ Spreadsheet parsed successfully!")
             
-        if "person_home_ownership" in processing_df.columns:
-            for status in ["RENT", "MORTGAGE", "OWN", "OTHER"]:
-                processing_df[f"person_home_ownership_{status}"] = np.where(processing_df["person_home_ownership"] == status, 1, 0)
+            processing_df = bulk_df.copy()
+            
+            # Automated structural banking math 
+            processing_df["Debt_to_Income_Ratio"] = processing_df["loan_amnt"] / (processing_df["person_income"] + 1)
+            processing_df["Income_per_Year_Age"] = processing_df["person_income"] / processing_df["person_age"]
+            
+            # Map string statuses into clean model category weights
+            if "cb_person_default_on_file" in processing_df.columns:
+                processing_df["cb_person_default_on_file_Y"] = np.where(processing_df["cb_person_default_on_file"] == "Yes", 1, 0)
+                
+            if "person_home_ownership" in processing_df.columns:
+                for status in ["RENT", "MORTGAGE", "OWN", "OTHER"]:
+                    processing_df[f"person_home_ownership_{status}"] = np.where(processing_df["person_home_ownership"] == status, 1, 0)
 
-        if "loan_intent" in processing_df.columns:
-            for intent in ["EDUCATION", "HOMEIMPROVEMENT", "MEDICAL", "PERSONAL", "VENTURE"]:
-                processing_df[f"loan_intent_{intent}"] = np.where(processing_df["loan_intent"] == intent, 1, 0)
+            if "loan_intent" in processing_df.columns:
+                for intent in ["EDUCATION", "HOMEIMPROVEMENT", "MEDICAL", "PERSONAL", "VENTURE"]:
+                    processing_df[f"loan_intent_{intent}"] = np.where(processing_df["loan_intent"] == intent, 1, 0)
 
-        if "loan_grade" in processing_df.columns:
-            for grade in ["A", "B", "C", "D", "E", "F", "G"]:
-                processing_df[f"loan_grade_{grade}"] = np.where(processing_df["loan_grade"] == grade, 1, 0)
-        
-        # 🔥 CRITICAL FIX: Ensure EVERY SINGLE COLUMN the model expects exists!
-        # If any column is missing, we create it and fill it with 0
-        for col in X_raw.columns:
-            if col not in processing_df.columns:
-                processing_df[col] = 0
-        
-        # Rearrange the columns to exactly match the feature order the model expects
-        final_input_features = processing_df[X_raw.columns]
-        
-        # 3. Predict risk for all rows at once
-        bulk_probabilities = model.predict_proba(final_input_features)[:, 1]
-        
-        # 4. Append clean, readable results back onto the display dataframe
-        bulk_df["AI Risk Level"] = [f"{prob * 100:.1f}%" for prob in bulk_probabilities]
-        bulk_df["Underwriting Status"] = np.where(
-            bulk_probabilities <= 0.25, "APPROVED", 
-            np.where(bulk_probabilities <= 0.60, "MANUAL REVIEW", "DECLINED")
-        )
-        
-        # 5. Display the calculated results table on the screen
-        st.write("🎯 **Batch Generation Results:** Below are the calculated risk scores assigned to each applicant:")
-        st.dataframe(bulk_df, use_container_width=True)
-        
-        # 6. Provide a download button for the completed report
-        csv_buffer = bulk_df.to_csv(index=False).encode('utf-8')
-        st.download_button(
-            label="📥 Download Completed Credit Risk Report",
-            data=csv_buffer,
-            file_name="processed_credit_results.csv",
-            mime="text/csv",
-            use_container_width=True
-        )
-        st.markdown("---")
+            if "loan_grade" in processing_df.columns:
+                for grade in ["A", "B", "C", "D", "E", "F", "G"]:
+                    processing_df[f"loan_grade_{grade}"] = np.where(processing_df["loan_grade"] == grade, 1, 0)
+            
+            # Safeguard structural validation loop
+            for col in X_raw.columns:
+                if col not in processing_df.columns:
+                    processing_df[col] = 0
+            
+            final_input_features = processing_df[X_raw.columns]
+            bulk_probabilities = model.predict_proba(final_input_features)[:, 1]
+            
+            bulk_df["AI Risk Level"] = [f"{prob * 100:.1f}%" for prob in bulk_probabilities]
+            bulk_df["Underwriting Status"] = np.where(
+                bulk_probabilities <= 0.25, "APPROVED", 
+                np.where(bulk_probabilities <= 0.60, "MANUAL REVIEW", "DECLINED")
+            )
+            
+            st.write("🎯 **Batch Scores Matrix:** (Green highlights indicate secure, approved profiles)")
+            
+            # Display spreadsheet with special highlight styling rules applied to the status column
+            st.dataframe(
+                bulk_df.style.map(highlight_approved, subset=["Underwriting Status"]), 
+                use_container_width=True
+            )
+            
+            csv_buffer = bulk_df.to_csv(index=False).encode('utf-8')
+            st.download_button(
+                label="📥 Download Completed Credit Risk Report",
+                data=csv_buffer,
+                file_name="processed_credit_results.csv",
+                mime="text/csv",
+                use_container_width=True
+            )
+        else:
+            st.info("📥 Waiting for file upload... Drop a spreadsheet above to calculate batch results.")
 
-    # --- SECTION C: MANUAL EVALUATION DESK (SPLIT INTERFACE) ---
-    left_column, right_column = st.columns([1.2, 1])
-    
-    with left_column:
-        st.subheader("👤 Enter Applicant Details")
+    # --- SECTION C: MANUAL EVALUATION DESK (RIGHT COLUMN) ---
+    with workspace_right:
+        st.subheader("👤 Manual Evaluation Desk")
+        st.write("Input specific parameter data to run custom real-time profile lookups.")
         
         with st.form("input_form"):
             col_a, col_b = st.columns(2)
@@ -164,53 +172,42 @@ if data_loaded:
             st.markdown("<br>", unsafe_allow_html=True)
             submit_button = st.form_submit_button(label="🚀 Calculate Credit Risk", use_container_width=True)
             
-    with right_column:
-        st.subheader("🎯 Final Decision Output")
-        
         if submit_button:
-            # Map simple inputs into tabular structure matching features schema
             input_data = pd.DataFrame(0, index=[0], columns=X_raw.columns)
             if "person_age" in input_data.columns: input_data["person_age"] = age
             if "person_income" in input_data.columns: input_data["person_income"] = income
             if "person_emp_length" in input_data.columns: input_data["person_emp_length"] = emp_length
             if "loan_amnt" in input_data.columns: input_data["loan_amnt"] = loan_amount
             
-            # Formulating behind-the-scenes engineering variables
             dti = loan_amount / (income + 1)
             if "Debt_to_Income_Ratio" in input_data.columns: input_data["Debt_to_Income_Ratio"] = dti
             if "Income_per_Year_Age" in input_data.columns: input_data["Income_per_Year_Age"] = income / age
                 
-            # Categorical flag matching
             if "cb_person_default_on_file_Y" in input_data.columns and default_hist == "Yes": 
                 input_data["cb_person_default_on_file_Y"] = 1
             home_col = f"person_home_ownership_{home_ownership}"
             if home_col in input_data.columns: 
                 input_data[home_col] = 1
                 
-            # Run inference using the cached Random Forest core model
             risk_percentage = model.predict_proba(input_data)[:, 1][0] * 100
             
-            # Display risk progress tracking bar
+            st.markdown("### **🎯 Manual Form Analysis Result:**")
             st.write(f"**Calculated Risk Level:** `{risk_percentage:.1f}%` default probability.")
             st.progress(int(risk_percentage))
             
-            # Map numerical probability to distinct categorical underwriting actions
             if risk_percentage <= 25:
                 status = "APPROVED"
                 st.success("🟢 **APPLICATION STATUS: APPROVED**")
                 st.write("This profile is highly secure. The candidate qualifies for automated processing paths.")
-                
             elif risk_percentage <= 60:
                 status = "REVIEW"
                 st.warning("🟡 **APPLICATION STATUS: MANUAL REVIEW REQUIRED**")
                 st.write("This profile exhibits mixed variables. Asset values require manual validation by an underwriter.")
-                
             else:
                 status = "DECLINED"
                 st.error("❌ **APPLICATION STATUS: DECLINED**")
                 st.write("This profile presents a high risk of default. The system recommends rejecting this credit request.")
                 
-            # Store data fields into current session audit cache state
             st.session_state.history_log.append({
                 "Age": age,
                 "Income": f"${income:,}",
@@ -219,7 +216,7 @@ if data_loaded:
                 "Assigned Status": status
             })
         else:
-            st.info("💡 Fill out the form fields on the left and click **Calculate Credit Risk** to test application parameters.")
+            st.info("💡 Fill out the form fields above and click **Calculate Credit Risk** to test application parameters.")
 
     # --- SECTION D: INTERACTIVE GLOBAL FEATURE WEIGHT CHART ---
     st.markdown("---")
@@ -227,14 +224,12 @@ if data_loaded:
     with st.expander("📊 View the AI's Decision Matrix"):
         st.write("This live analytical chart maps feature importance assignments computed by the Random Forest algorithm during model validation training:")
         
-        # Calculate model importance distribution values
         importances = model.feature_importances_
         importance_df = pd.DataFrame({
             "Financial Detail": feature_names,
             "Importance Rating": importances
         }).sort_values(by="Importance Rating", ascending=True)
         
-        # Render clean vertical distribution tracking chart
         st.bar_chart(data=importance_df, x="Financial Detail", y="Importance Rating")
 
     # --- SECTION E: DYNAMIC SESSION AUDIT TRAIL LOG ---
@@ -242,6 +237,4 @@ if data_loaded:
         st.markdown("---")
         st.subheader("📋 Session History Log")
         st.write("Running chronological audit trail tracking profiles evaluated within this active browser session:")
-        
-        # Pull records out of session memory arrays and project as clean grid layout
         st.dataframe(pd.DataFrame(st.session_state.history_log), use_container_width=True)
